@@ -824,7 +824,7 @@ export default function PlayerDetailModal({
                           onClick={() =>
                             handleHeadToHeadSort('pointDifference')
                           }
-                          className="flex items-center justify-center gap-0.5 hover:text-blue-600"
+                          className="flex items-center justify-center gap-0.5  hover:text-blue-600"
                         >
                           差分
                           <LuArrowDownUp className="inline h-2 w-2" />
