@@ -1,18 +1,25 @@
 import { QueryResultRow, sql } from '@vercel/postgres';
 import { Player, User } from './definitions';
 import { unstable_noStore as noStore } from 'next/cache';
-import { cookies } from 'next/headers';
+const USER_IDS = [
+  'ce6e15ea-eb1a-44ef-961e-250f1be24bdc',
+  '1a50b5af-bc00-4174-965b-baf619e7a90c',
+  '189d0b4c-6718-4f42-83e4-f8640f254f06',
+  '9b10273a-a19e-4791-bae9-e00fb2383ddf',
+];
 
 const ITEMS_PER_PAGE = 1000;
 export async function fetchFilteredPlayers(query: string, currentPage: number) {
   noStore();
   try {
-    const userId = cookies().get('user')?.value;
-    const players = await sql`
+    const players = await sql.query(
+      `
       SELECT *
       FROM players
-      WHERE deleted = false AND UserId = ${userId};
-    `;
+       WHERE deleted = false AND UserId = ANY($1);
+      `,
+      [USER_IDS],
+    );
     const playersWithRank = players.rows.map((player: any) => ({
       ...player,
       rank: parseInt(player.rank),
@@ -27,25 +34,27 @@ export async function fetchFilteredPlayers(query: string, currentPage: number) {
 export async function fetchAllPlayers() {
   noStore();
   try {
-    const userId = cookies().get('user')?.value;
-    const players = await sql`
+    const players = await sql.query(
+      `
       SELECT *
       FROM players
-      WHERE deleted = false AND UserId = ${userId};
-    `;
+       WHERE deleted = false AND UserId = ANY($1);
+      `,
+      [USER_IDS],
+    );
     const playersWithRank = players.rows.map((player: any) => ({
       ...player,
-      totalscore:0,
+      totalscore: 0,
       rawscore: 0,
       games: 0,
       firstnum: 0,
       secondnum: 0,
-      thirdnum: 0,  
+      thirdnum: 0,
       fourthnum: 0,
       maxscore: -100000,
       rank: 0,
     }));
-    
+
     return playersWithRank;
   } catch (error) {
     console.error('Database Error:', error);
@@ -55,16 +64,18 @@ export async function fetchAllPlayers() {
 
 export async function getPlayerId(
   query: string,
-  userId: string,
+  userIds: string[],
 ): Promise<QueryResultRow[]> {
   try {
-    const playerId = await sql`
+    const playerId = await sql.query(
+      `
       SELECT Id FROM players
       WHERE deleted = false
-        AND UserId = ${userId}
-        AND name LIKE ${`%${query}%`}
-    `;
-
+        AND UserId = ANY($1)
+        AND name LIKE $2
+      `,
+      [userIds, `%${query}%`],
+    );
     return playerId.rows;
   } catch (error) {
     console.error('Database Error:', error);
@@ -85,55 +96,51 @@ export async function fetchFilteredGameResults(
   const offset = (currentPage - 1) * itemsPerPage;
 
   try {
-    const userId = cookies().get('user')?.value;
-    if (userId) {
-      // 基本的な条件
-      let sqlQuery = `
+    // 基本的な条件
+    let sqlQuery = `
         SELECT * FROM games
-        WHERE deleted = false AND UserId = $1
+        WHERE deleted = false AND UserId = ANY($1)
       `;
-      let params: any[] = [userId];
-
-      // 日付期間フィルター
-      if (startDate) {
-        params.push(startDate);
-        sqlQuery += ` AND Date >= $${params.length}`;
-      }
-      if (endDate) {
-        params.push(endDate + ' 23:59:59');
-        sqlQuery += ` AND Date <= $${params.length}`;
-      }
-
-      // プレイヤーフィルター
-      if (playerIds && playerIds.length > 0) {
-        if (playerIds.length === 1) {
-          params.push(playerIds[0]);
-          sqlQuery += ` AND (EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
-        } else {
-          // 複数プレイヤーのAND検索
-          const playerConditions = playerIds.map((playerId) => {
-            params.push(playerId);
-            return `(EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
-          });
-          sqlQuery += ` AND (${playerConditions.join(' AND ')})`;
-        }
-      } else if (query) {
-        // 従来のテキスト検索
-        const searchPlayerIds = await getPlayerId(query, userId);
-        if (searchPlayerIds.length > 0) {
-          const playerConditions = searchPlayerIds.map((player) => {
-            params.push(player.id);
-            return `(EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
-          });
-          sqlQuery += ` AND (${playerConditions.join(' OR ')})`;
-        }
-      }
-
-      sqlQuery += ` ORDER BY Date DESC LIMIT ${itemsPerPage} OFFSET ${offset}`;
-
-      const gameResults = await sql.query(sqlQuery, params);
-      return gameResults.rows;
+    let params: any[] = [USER_IDS];
+    // 日付期間フィルター
+    if (startDate) {
+      params.push(startDate);
+      sqlQuery += ` AND Date >= $${params.length}`;
     }
+    if (endDate) {
+      params.push(endDate + ' 23:59:59');
+      sqlQuery += ` AND Date <= $${params.length}`;
+    }
+
+    // プレイヤーフィルター
+    if (playerIds && playerIds.length > 0) {
+      if (playerIds.length === 1) {
+        params.push(playerIds[0]);
+        sqlQuery += ` AND (EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
+      } else {
+        // 複数プレイヤーのAND検索
+        const playerConditions = playerIds.map((playerId) => {
+          params.push(playerId);
+          return `(EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
+        });
+        sqlQuery += ` AND (${playerConditions.join(' AND ')})`;
+      }
+    } else if (query) {
+      // 従来のテキスト検索
+      const searchPlayerIds = await getPlayerId(query, USER_IDS);
+      if (searchPlayerIds.length > 0) {
+        const playerConditions = searchPlayerIds.map((player) => {
+          params.push(player.id);
+          return `(EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
+        });
+        sqlQuery += ` AND (${playerConditions.join(' OR ')})`;
+      }
+    }
+
+    sqlQuery += ` ORDER BY Date DESC LIMIT ${itemsPerPage} OFFSET ${offset}`;
+
+    const gameResults = await sql.query(sqlQuery, params);
+    return gameResults.rows;
   } catch (error) {
     console.error('Database Error:', error);
     throw new Error('試合結果の取得に失敗しました.');
@@ -148,57 +155,50 @@ export async function fetchGameResultsPages(
 ) {
   noStore();
   try {
-    const userId = cookies().get('user')?.value;
-    if (userId) {
-      // 基本的な条件
-      let sqlQuery = `
+    let sqlQuery = `
         SELECT COUNT(*) FROM games
-        WHERE deleted = false AND UserId = $1
+        WHERE deleted = false AND UserId = ANY($1)
       `;
-      let params: any[] = [userId];
+    let params: any[] = [USER_IDS];
 
-      // 日付期間フィルター
-      if (startDate) {
-        params.push(startDate);
-        sqlQuery += ` AND Date >= $${params.length}`;
-      }
-      if (endDate) {
-        params.push(endDate + ' 23:59:59');
-        sqlQuery += ` AND Date <= $${params.length}`;
-      }
-
-      // プレイヤーフィルター
-      if (playerIds && playerIds.length > 0) {
-        if (playerIds.length === 1) {
-          params.push(playerIds[0]);
-          sqlQuery += ` AND (EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
-        } else {
-          // 複数プレイヤーのAND検索
-          const playerConditions = playerIds.map((playerId) => {
-            params.push(playerId);
-            return `(EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
-          });
-          sqlQuery += ` AND (${playerConditions.join(' AND ')})`;
-        }
-      } else if (query) {
-        // 従来のテキスト検索
-        const searchPlayerIds = await getPlayerId(query, userId);
-        if (searchPlayerIds.length > 0) {
-          const playerConditions = searchPlayerIds.map((player) => {
-            params.push(player.id);
-            return `(EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
-          });
-          sqlQuery += ` AND (${playerConditions.join(' OR ')})`;
-        }
-      }
-
-      const count = await sql.query(sqlQuery, params);
-      const totalPages = Math.ceil(
-        Number(count.rows[0].count) / ITEMS_PER_PAGE,
-      );
-      return totalPages;
+    // 日付期間フィルター
+    if (startDate) {
+      params.push(startDate);
+      sqlQuery += ` AND Date >= $${params.length}`;
     }
-    return 0;
+    if (endDate) {
+      params.push(endDate + ' 23:59:59');
+      sqlQuery += ` AND Date <= $${params.length}`;
+    }
+
+    // プレイヤーフィルター
+    if (playerIds && playerIds.length > 0) {
+      if (playerIds.length === 1) {
+        params.push(playerIds[0]);
+        sqlQuery += ` AND (EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
+      } else {
+        // 複数プレイヤーのAND検索
+        const playerConditions = playerIds.map((playerId) => {
+          params.push(playerId);
+          return `(EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
+        });
+        sqlQuery += ` AND (${playerConditions.join(' AND ')})`;
+      }
+    } else if (query) {
+      // 従来のテキスト検索
+      const searchPlayerIds = await getPlayerId(query, USER_IDS);
+      if (searchPlayerIds.length > 0) {
+        const playerConditions = searchPlayerIds.map((player) => {
+          params.push(player.id);
+          return `(EastPlayer = $${params.length} OR SouthPlayer = $${params.length} OR WestPlayer = $${params.length} OR NorthPlayer = $${params.length})`;
+        });
+        sqlQuery += ` AND (${playerConditions.join(' OR ')})`;
+      }
+    }
+
+    const count = await sql.query(sqlQuery, params);
+    const totalPages = Math.ceil(Number(count.rows[0].count) / ITEMS_PER_PAGE);
+    return totalPages;
   } catch (error) {
     console.error('Database Error:', error);
     throw new Error('試合結果ページ数の取得に失敗しました.');
@@ -208,12 +208,15 @@ export async function fetchGameResultsPages(
 export async function fetchPlayersPages(query: string) {
   noStore();
   try {
-    const userId = cookies().get('user')?.value;
-    const count = await sql`SELECT COUNT(*)
-    FROM players
-    WHERE
-    UserId = ${userId} AND players.name ILIKE ${`%${query}%`}
-  `;
+    const count = await sql.query(
+      `
+      SELECT COUNT(*)
+      FROM players
+      WHERE
+      WHERE UserId = ANY($1) AND players.name ILIKE $2
+      `,
+      [USER_IDS, `%${query}%`],
+    );
     const totalPages = Math.ceil(Number(count.rows[0].count) / ITEMS_PER_PAGE);
     return totalPages;
   } catch (error) {

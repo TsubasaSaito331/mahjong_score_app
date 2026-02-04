@@ -91,14 +91,18 @@ export default async function Page({
   } else if (!startDate && endDate) {
     periodLabel = `${formatDate(endDate)}以前`;
   }
-  const limitLabel = searchParams?.limit ? `直近${searchParams?.limit}試合` : '';
+  const limitLabel = searchParams?.limit
+    ? `直近${searchParams?.limit}試合`
+    : '';
   const minGamesLabel = minGamesParam ? `${minGamesParam}試合以上参加` : '';
-  const activeLabels = [periodLabel, limitLabel, minGamesLabel].filter(Boolean) as string[];
+  const activeLabels = [periodLabel, limitLabel, minGamesLabel].filter(
+    Boolean,
+  ) as string[];
 
   return (
     <div className="w-full">
       <div className="flex w-full items-center justify-between">
-        <h1 className="text-2xl font-bold">{title} 成績表</h1>
+        <h1 className="text-2xl font-bold">2024・2025年度通算成績表</h1>
       </div>
       <div className="flex items-center justify-end gap-2">
         <CreatePlayer />

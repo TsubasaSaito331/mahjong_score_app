@@ -77,7 +77,8 @@ export default function Table({
               score: game.northplayerscore,
             },
           ].filter(
-            (p): p is { id: string; name: string; score: number } => p.name !== '',
+            (p): p is { id: string; name: string; score: number } =>
+              p.name !== '',
           );
 
           const playerInGame = gamePlayers.find((p) => p.name === player.name);
@@ -111,7 +112,9 @@ export default function Table({
               1000;
 
             for (let i = 1; i < playersWithPoints.length; i++) {
-              if (playersWithPoints[i].score === playersWithPoints[i - 1].score) {
+              if (
+                playersWithPoints[i].score === playersWithPoints[i - 1].score
+              ) {
                 playersWithPoints[i].rank = rank;
                 const averageRankingPoint =
                   (RANKING_POINTS[rank - 1] + RANKING_POINTS[rank]) / 2;
@@ -700,7 +703,6 @@ export default function Table({
                     <td className="whitespace-nowrap font-medium ">
                       {player.deposition}
                     </td>
-
                   </tr>
                 ))}
               </tbody>

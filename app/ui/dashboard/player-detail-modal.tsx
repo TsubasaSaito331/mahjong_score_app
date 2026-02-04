@@ -67,8 +67,19 @@ export default function PlayerDetailModal({
     [],
   );
 
+  const playerNameById = new Map(
+    allPlayers.map((player) => [player.id, player.name]),
+  );
+  const playerIdsByName = new Map<string, string[]>();
+  allPlayers.forEach((player) => {
+    const ids = playerIdsByName.get(player.name) || [];
+    ids.push(player.id);
+    playerIdsByName.set(player.name, ids);
+  });
+  const currentPlayerIds = playerIdsByName.get(player.name) || [player.id];
+
   const calculateGamePoints = (
-    gamePlayers: { id: string; score: number }[],
+    gamePlayers: { id: string; name: string; score: number }[],
   ) => {
     const sortedGamePlayers = [...gamePlayers].sort(
       (a, b) => b.score - a.score,
@@ -151,7 +162,7 @@ export default function PlayerDetailModal({
     const opponentStats = new Map<
       string,
       {
-        opponentId: string;
+        opponentIds: Set<string>;
         opponentName: string;
         games: {
           playerRank: number;
@@ -165,45 +176,68 @@ export default function PlayerDetailModal({
     // 該当プレイヤーが参加した試合を抽出
     const playerGames = gameResults.filter(
       (game) =>
-        game.eastplayer === player.id ||
-        game.southplayer === player.id ||
-        game.westplayer === player.id ||
-        game.northplayer === player.id,
+        currentPlayerIds.includes(game.eastplayer) ||
+        currentPlayerIds.includes(game.southplayer) ||
+        currentPlayerIds.includes(game.westplayer) ||
+        currentPlayerIds.includes(game.northplayer),
     );
 
     playerGames.forEach((game) => {
       const players = [
-        { id: game.eastplayer, score: game.eastplayerscore },
-        { id: game.southplayer, score: game.southplayerscore },
-        { id: game.westplayer, score: game.westplayerscore },
-        { id: game.northplayer, score: game.northplayerscore },
-      ];
+        {
+          id: game.eastplayer,
+          name: playerNameById.get(game.eastplayer) || '',
+          score: game.eastplayerscore,
+        },
+        {
+          id: game.southplayer,
+          name: playerNameById.get(game.southplayer) || '',
+          score: game.southplayerscore,
+        },
+        {
+          id: game.westplayer,
+          name: playerNameById.get(game.westplayer) || '',
+          score: game.westplayerscore,
+        },
+        {
+          id: game.northplayer,
+          name: playerNameById.get(game.northplayer) || '',
+          score: game.northplayerscore,
+        },
+      ].filter(
+        (p): p is { id: string; name: string; score: number } => p.name !== '',
+      );
 
       // 該当プレイヤーの情報を取得
-      const playerInfo = players.find((p) => p.id === player.id);
+      const playerInfo = players.find((p) => p.name === player.name);
       if (!playerInfo) return;
 
       const playersWithPoints = calculateGamePoints(players);
-      const playerResult = playersWithPoints.find((p) => p.id === player.id);
+      const playerResult = playersWithPoints.find(
+        (p) => p.name === player.name,
+      );
 
       if (!playerResult) return;
 
       // 他のプレイヤーとの対戦結果を記録
       playersWithPoints.forEach((opponentResult) => {
-        if (opponentResult.id === player.id) return;
+        if (opponentResult.name === player.name) return;
 
         const opponentName =
-          allPlayers.find((p) => p.id === opponentResult.id)?.name || '不明';
+          allPlayers.find((p) => p.name === opponentResult.name)?.name ||
+          '不明';
 
-        if (!opponentStats.has(opponentResult.id)) {
-          opponentStats.set(opponentResult.id, {
-            opponentId: opponentResult.id,
+        if (!opponentStats.has(opponentName)) {
+          opponentStats.set(opponentName, {
             opponentName,
+            opponentIds: new Set(
+              playerIdsByName.get(opponentName) || [opponentResult.id],
+            ),
             games: [],
           });
         }
 
-        opponentStats.get(opponentResult.id)!.games.push({
+        opponentStats.get(opponentName)!.games.push({
           playerRank: playerResult.rank,
           opponentRank: opponentResult.rank,
           playerPoint: playerResult.point,
@@ -214,7 +248,7 @@ export default function PlayerDetailModal({
 
     // 統計を計算
     const results: HeadToHeadResult[] = Array.from(opponentStats.values()).map(
-      ({ opponentId, opponentName, games }) => {
+      ({ opponentName, games }) => {
         const totalGames = games.length;
         let wins = 0;
         let losses = 0;
@@ -238,7 +272,7 @@ export default function PlayerDetailModal({
         const pointDifference = totalPointDiff; // 既に1000で割った値なのでそのまま使用
 
         return {
-          opponentId,
+          opponentId: opponentName,
           opponentName,
           totalGames,
           wins,
@@ -262,9 +296,10 @@ export default function PlayerDetailModal({
     setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
   };
 
-  const handleOpponentClick = (opponentId: string) => {
+  const handleOpponentClick = (opponentName: string) => {
     // 現在のプレイヤーとクリックしたプレイヤーの両方を選択してgame-resultページに移行
-    const playerIds = [player.id, opponentId].join(',');
+    const opponentIds = playerIdsByName.get(opponentName) || [];
+    const playerIds = [...currentPlayerIds, ...opponentIds].join(',');
     router.push(`/dashboard/game-results?players=${playerIds}`);
   };
 
@@ -314,10 +349,10 @@ export default function PlayerDetailModal({
     const playerGames = gameResults
       .filter(
         (game) =>
-          game.eastplayer === player.id ||
-          game.southplayer === player.id ||
-          game.westplayer === player.id ||
-          game.northplayer === player.id,
+          currentPlayerIds.includes(game.eastplayer) ||
+          currentPlayerIds.includes(game.southplayer) ||
+          currentPlayerIds.includes(game.westplayer) ||
+          currentPlayerIds.includes(game.northplayer),
       )
       .sort((a, b) => a.date.getTime() - b.date.getTime());
 
@@ -342,14 +377,34 @@ export default function PlayerDetailModal({
 
     playerGames.forEach((game) => {
       const players = [
-        { id: game.eastplayer, score: game.eastplayerscore },
-        { id: game.southplayer, score: game.southplayerscore },
-        { id: game.westplayer, score: game.westplayerscore },
-        { id: game.northplayer, score: game.northplayerscore },
-      ];
+        {
+          id: game.eastplayer,
+          name: playerNameById.get(game.eastplayer) || '',
+          score: game.eastplayerscore,
+        },
+        {
+          id: game.southplayer,
+          name: playerNameById.get(game.southplayer) || '',
+          score: game.southplayerscore,
+        },
+        {
+          id: game.westplayer,
+          name: playerNameById.get(game.westplayer) || '',
+          score: game.westplayerscore,
+        },
+        {
+          id: game.northplayer,
+          name: playerNameById.get(game.northplayer) || '',
+          score: game.northplayerscore,
+        },
+      ].filter(
+        (p): p is { id: string; name: string; score: number } => p.name !== '',
+      );
 
       const playersWithPoints = calculateGamePoints(players);
-      const playerResult = playersWithPoints.find((p) => p.id === player.id);
+      const playerResult = playersWithPoints.find(
+        (p) => p.name === player.name,
+      );
 
       if (playerResult) {
         cumulativeScore += playerResult.point;
